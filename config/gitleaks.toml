@@ -1,0 +1,43 @@
+title = "AIC gitleaks config (gate:17)"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "aic-anthropic-key"
+description = "Anthropic API key"
+regex = '''sk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_-]{86,}'''
+tags = ["api-key", "anthropic"]
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "aic-openai-key"
+description = "OpenAI API key"
+regex = '''sk-(?:proj-)?[A-Za-z0-9_-]{32,}'''
+tags = ["api-key", "openai"]
+keywords = ["sk-"]
+
+[[rules]]
+id = "aic-google-genai-key"
+description = "Google Generative AI key"
+regex = '''AIzaSy[A-Za-z0-9_-]{33}'''
+tags = ["api-key", "google"]
+keywords = ["AIzaSy"]
+
+[allowlist]
+description = "Allowlist for AIC project"
+paths = [
+    '''vendor/.*''',
+    '''storage/.*''',
+    '''\.psalm-cache/.*''',
+    '''\.phpstan-cache/.*''',
+    '''\.rector-cache/.*''',
+    # DDEV-generated local-dev TLS certs/keys. .ddev/.gitignore excludes them
+    # from commits; this entry keeps a working-tree scan from flagging them.
+    '''\.ddev/traefik/certs/.*''',
+    # The local-dev AIC_APP_SECRET (#43) lives in DDEV's config.local.yaml, which DDEV copies
+    # into its generated compose files; .ddev/.gitignore excludes all three from commits, and
+    # gate:17 still scans the history.
+    '''\.ddev/config\.local\.ya?ml''',
+    '''\.ddev/\.ddev-docker-compose-[a-z]+\.yaml''',
+]
