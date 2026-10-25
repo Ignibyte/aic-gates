@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Gates\Application;
 
 use AIC\Http\Domain\AssetMediaTypes;
-use AIC\Module\Contracts\ModuleAssetKind;
+use Gates\Domain\AssetKind;
 use InvalidArgumentException;
 
 use function array_diff;
@@ -16,43 +16,15 @@ use function is_dir;
 use function is_file;
 use function is_link;
 use function preg_match;
-use function realpath;
 use function scandir;
 use function sort;
-use function str_starts_with;
 
-/** Validates portable declared asset paths and audits owner folders without following symlinks. */
-final readonly class ModuleAssets
+/** Audits the theme's asset folder without following symlinks, and gives each file its media type and role. */
+final readonly class AssetFiles
 {
     /** @param AssetMediaTypes $assetMediaTypes The shared build/runtime MIME map. */
     public function __construct(private AssetMediaTypes $assetMediaTypes = new AssetMediaTypes())
     {
-    }
-
-    /**
-     * @param string          $root            The project folder.
-     * @param string          $owner           The module name.
-     * @param string          $source          Its owner-relative assets/ path.
-     * @param ModuleAssetKind $moduleAssetKind The declared publication role.
-     *
-     * @throws InvalidArgumentException When the path, containment, file or role is invalid.
-     *
-     * @return string The trusted project-relative source.
-     */
-    public function source(string $root, string $owner, string $source, ModuleAssetKind $moduleAssetKind): string
-    {
-        $this->owner($root, $owner);
-
-        if (!str_starts_with($source, 'assets/')) {
-            throw new InvalidArgumentException('modules/' . $owner . '/' . $source . ': a declared asset starts with assets/.');
-        }
-
-        $folder = $root . '/modules/' . $owner;
-        $this->segments($source);
-        $this->contained($folder, $source);
-        $this->role($source, $moduleAssetKind);
-
-        return 'modules/' . $owner . '/' . $source;
     }
 
     /**
@@ -79,6 +51,22 @@ final readonly class ModuleAssets
     }
 
     /**
+     * @param string $file An asset's path.
+     *
+     * @throws InvalidArgumentException When its extension is not a supported public asset type.
+     *
+     * @return AssetKind Its role: a stylesheet, a script, or a file to copy.
+     */
+    public function kind(string $file): AssetKind
+    {
+        return match ($this->mediaType($file)) {
+            'text/css; charset=utf-8' => AssetKind::Style,
+            'text/javascript; charset=utf-8' => AssetKind::Script,
+            default => AssetKind::File,
+        };
+    }
+
+    /**
      * @param string $file The source or publication name.
      *
      * @throws InvalidArgumentException When its extension is not a supported public asset type.
@@ -97,43 +85,6 @@ final readonly class ModuleAssets
     }
 
     /**
-     * @param string          $source          The declared source.
-     * @param ModuleAssetKind $moduleAssetKind Its publication role.
-     *
-     * @throws InvalidArgumentException When its media type contradicts the role.
-     */
-    public function role(string $source, ModuleAssetKind $moduleAssetKind): void
-    {
-        $mediaType = $this->mediaType($source);
-        $valid = match ($moduleAssetKind) {
-            ModuleAssetKind::Style => $mediaType === 'text/css; charset=utf-8',
-            ModuleAssetKind::Script => $mediaType === 'text/javascript; charset=utf-8',
-            ModuleAssetKind::File => $mediaType !== 'text/css; charset=utf-8' && $mediaType !== 'text/javascript; charset=utf-8',
-        };
-
-        if (!$valid) {
-            throw new InvalidArgumentException($source . ': media type does not match its declared asset role.');
-        }
-    }
-
-    /**
-     * @param string $root  The project folder.
-     * @param string $owner The declared module identity.
-     *
-     * @throws InvalidArgumentException When the owner is not portable or traverses a symlink.
-     */
-    private function owner(string $root, string $owner): void
-    {
-        if (preg_match('/^[a-z][a-z0-9_]*$/D', $owner) !== 1) {
-            throw new InvalidArgumentException($owner . ': invalid module owner for an asset.');
-        }
-
-        if (is_link($root . '/modules') || is_link($root . '/modules/' . $owner)) {
-            throw new InvalidArgumentException('modules/' . $owner . ': asset ownership cannot pass through a symlink.');
-        }
-    }
-
-    /**
      * @param string $path A portable relative path.
      *
      * @throws InvalidArgumentException When any segment is empty, dot-prefixed or nonportable.
@@ -145,46 +96,6 @@ final readonly class ModuleAssets
                 throw new InvalidArgumentException($path . ': asset paths use portable lowercase, non-dot segments.');
             }
         }
-    }
-
-    /**
-     * @param string $folder The owner folder.
-     * @param string $source Its validated relative path.
-     *
-     * @throws InvalidArgumentException When it is not a contained regular file or traverses a symlink.
-     */
-    private function contained(string $folder, string $source): void
-    {
-        $path = $this->unlinked($folder, $source);
-        $base = realpath($folder);
-        $resolved = realpath($path);
-
-        if ($base === false || $resolved === false || !str_starts_with($resolved, $base . '/') || !is_file($path)) {
-            throw new InvalidArgumentException($path . ': declared asset is not a regular file inside its owner.');
-        }
-    }
-
-    /**
-     * @param string $folder The owning folder.
-     * @param string $source Its portable relative source.
-     *
-     * @throws InvalidArgumentException When a source segment is a symlink.
-     *
-     * @return string The source path after every segment is checked.
-     */
-    private function unlinked(string $folder, string $source): string
-    {
-        $path = $folder;
-
-        foreach (explode('/', $source) as $segment) {
-            $path .= '/' . $segment;
-
-            if (is_link($path)) {
-                throw new InvalidArgumentException($path . ': declared assets cannot traverse symlinks.');
-            }
-        }
-
-        return $path;
     }
 
     /**
